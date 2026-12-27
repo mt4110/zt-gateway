@@ -6,15 +6,7 @@ tools_dir="${repo_root}/tools/secure-pack"
 
 bootstrap_local_sor_key_b64() {
   local scope="${1:-actual}"
-  python3 - "${scope}" <<'PY'
-import base64
-import hashlib
-import sys
-
-scope = (sys.argv[1] if len(sys.argv) > 1 else "actual").strip() or "actual"
-seed = ("zt-local-sor-gate-key:" + scope).encode("utf-8")
-print(base64.b64encode(hashlib.sha256(seed).digest()).decode("ascii"))
-PY
+  go -C "${repo_root}" run ./scripts/ci/zt-setup-json-gate key "${scope}"
 }
 
 required_files=(
@@ -219,74 +211,4 @@ if [[ ! -s "${json_out}" ]]; then
   exit 1
 fi
 
-python3 - "${json_out}" <<'PY'
-import json, sys
-import os
-
-path = sys.argv[1]
-with open(path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-
-checks = {c.get("name"): c.get("status") for c in data.get("checks", [])}
-required = [
-    "secure_pack_supply_chain_files",
-    "secure_pack_root_pubkey_fingerprint",
-    "secure_pack_tools_lock_signature",
-]
-bad = [(name, checks.get(name)) for name in required if checks.get(name) != "ok"]
-resolved = data.get("resolved") or {}
-pin_match_count = int(resolved.get("pin_match_count") or 0)
-actual_fpr = resolved.get("actual_root_fingerprint")
-pin_source = resolved.get("pin_source")
-profile = resolved.get("profile")
-
-gate_errors = []
-if bad:
-    gate_errors.append(
-        "required checks not ok: " + ", ".join(f"{k}={v}" for k, v in bad)
-    )
-if pin_match_count < 1:
-    gate_errors.append(
-        "resolved.pin_match_count < 1 "
-        f"(pin_match_count={pin_match_count}, actual_root_fingerprint={actual_fpr}, pin_source={pin_source})"
-    )
-if profile != "internal":
-    gate_errors.append(f"resolved.profile={profile!r} (want 'internal')")
-
-strict = os.getenv("ZT_ACTUAL_GATE_STRICT", "").strip().lower() in {"1", "true", "yes", "on"}
-if strict:
-    if data.get("ok") is not True:
-        gate_errors.append(
-            f"strict mode: setup_ok={data.get('ok')} error_code={data.get('error_code')}"
-        )
-    strict_checks = [
-        "secure_pack_root_pubkey_fingerprint",
-        "team_boundary_signer_pin_consistency",
-    ]
-    for name in strict_checks:
-        status = checks.get(name)
-        if status != "ok":
-            gate_errors.append(f"strict mode: {name}={status} (want ok)")
-
-if gate_errors:
-    print("zt setup --json actual repo gate FAILED")
-    print("gate_ok=false")
-    for err in gate_errors:
-        print(f"gate_error={err}")
-    print(
-        f"setup_ok={data.get('ok')} error_code={data.get('error_code')} (informational)"
-    )
-    print(f"actual_root_fingerprint={actual_fpr}")
-    print(f"pin_source={pin_source}")
-    print(f"pin_match_count={pin_match_count}")
-    print(f"profile={profile}")
-    raise SystemExit(1)
-
-print("zt setup --json actual repo gate OK")
-print("gate_ok=true")
-print(f"setup_ok={data.get('ok')} error_code={data.get('error_code')} (informational)")
-print(f"actual_root_fingerprint={actual_fpr}")
-print(f"pin_source={pin_source}")
-print(f"pin_match_count={pin_match_count}")
-print(f"profile={profile}")
-PY
+go -C "${repo_root}" run ./scripts/ci/zt-setup-json-gate verify-actual "${json_out}"
