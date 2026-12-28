@@ -100,7 +100,6 @@
               pkgs.gnupg
               pkgs.gnutar
               nodejs
-              pkgs.python3
               # Now these variables are in scope
               secure-scan
               secure-pack

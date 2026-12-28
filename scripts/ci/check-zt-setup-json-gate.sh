@@ -7,15 +7,7 @@ tmp_repo="$(mktemp -d)"
 
 bootstrap_local_sor_key_b64() {
   local scope="${1:-fixture}"
-  python3 - "${scope}" <<'PY'
-import base64
-import hashlib
-import sys
-
-scope = (sys.argv[1] if len(sys.argv) > 1 else "fixture").strip() or "fixture"
-seed = ("zt-local-sor-gate-key:" + scope).encode("utf-8")
-print(base64.b64encode(hashlib.sha256(seed).digest()).decode("ascii"))
-PY
+  go -C "${repo_root}" run ./scripts/ci/zt-setup-json-gate key "${scope}"
 }
 
 cleanup() {
@@ -86,23 +78,4 @@ if [[ ! -s "${json_out}" ]]; then
   exit 1
 fi
 
-python3 - "${json_out}" <<'PY'
-import json, sys
-path = sys.argv[1]
-with open(path, "r", encoding="utf-8") as f:
-    data = json.load(f)
-checks = {c.get("name"): c.get("status") for c in data.get("checks", [])}
-required = [
-    "secure_pack_supply_chain_files",
-    "secure_pack_root_pubkey_fingerprint",
-    "secure_pack_tools_lock_signature",
-]
-bad = [(name, checks.get(name)) for name in required if checks.get(name) != "ok"]
-resolved = data.get("resolved") or {}
-profile = resolved.get("profile")
-if bad:
-    raise SystemExit("zt setup fixture gate failed checks: " + ", ".join(f"{k}={v}" for k, v in bad))
-if profile != "internal":
-    raise SystemExit(f"zt setup fixture gate failed: resolved.profile={profile!r} (want 'internal')")
-print("zt setup --json fixture gate OK")
-PY
+go -C "${repo_root}" run ./scripts/ci/zt-setup-json-gate verify-fixture "${json_out}"
